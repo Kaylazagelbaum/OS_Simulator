@@ -9,12 +9,13 @@ from collections import deque
     Master acts as a server for the Client-Master relationship, and a client for the Master-Slave relationship.
 """
 
-
+# all the locks
 job_queue_lock = threading.Lock()
 workload_a_lock = threading.Lock()
-workload_2_lock = threading.Lock()
-slave_1_jobs_lock = threading.Lock()
-slave_2_jobs_lock = threading.Lock()
+workload_b_lock = threading.Lock()
+slave_a_jobs_lock = threading.Lock()
+slave_b_jobs_lock = threading.Lock()
+
 # sets the sleep time for each job.
 OPTIMAL_SLEEP_TIME = 2
 NONOPTIMAL_SLEEP_TIME = 10
@@ -23,49 +24,49 @@ NONOPTIMAL_SLEEP_TIME = 10
 connections = {}
 
 # dict stores each job and its optimal slave. (Scalable)
-optimal_slave_for_job = {"job_a": "slave_1", "job_b": "slave_2"}
+#optimal_slave_for_job = {"job_a": "slave_1", "job_b": "slave_2"}
 
-# slave workloads should be locked when accessed
-slave_1_workload = 0
-slave_2_workload = 0
+# slave workloads and jobs queue should be locked when accessed
+slave_a_workload = 0
+slave_b_workload = 0
 
-slave_1_jobs = deque([])
-slave_2_jobs = deque([])
+slave_a_jobs = deque([])
+slave_b_jobs = deque([])
 
 client1_messages = deque([])
 client2_messages = deque([])
 
 
 jobs = deque([
-    ("a", 10001),
-    ("b", 10002),
-    ("a", 10003),
-    ("b", 10004),
+    ("a", 10001, "client_1"),
+    ("b", 10002, "client_1"),
+    ("a", 10003, "client_1"),
+    ("b", 10004, "client_1"),
 
-    ("a", 10005),
-    ("a", 10006),
-    ("a", 10007),
-    ("a", 10008),
-    ("a", 10009),
-    ("a", 10010),
+    ("a", 10005, "client_1"),
+    ("a", 10006, "client_1"),
+    ("a", 10007, "client_1"),
+    ("a", 10008, "client_1"),
+    ("a", 10009, "client_1"),
+    ("a", 10010, "client_1"),
 
-    ("b", 10011),
-    ("b", 10012),
-    ("b", 10013),
-    ("b", 10014),
-    ("b", 10015),
-    ("b", 10016),
+    ("b", 10011, "client_1"),
+    ("b", 10012, "client_1"),
+    ("b", 10013, "client_1"),
+    ("b", 10014, "client_1"),
+    ("b", 10015, "client_1"),
+    ("b", 10016, "client_1"),
 
-    ("a", 10017),
-    ("b", 10018),
-    ("b", 10019),
-    ("a", 10020)
+    ("a", 10017, "client_1"),
+    ("b", 10018, "client_1"),
+    ("b", 10019, "client_1"),
+    ("a", 10020, "client_1")
 ]) # the jobs queue, entered in random values for the test
 
 # make sure there's error handling so could only be job a or b
 def determine_job_time(job_type, slave_type) -> int:
     """Returns the sleeping time based off of slave and job type."""
-    job_type = job_type.lower()
+    job_type = job_type.lower().strip()
     if job_type == "a":
         if slave_type == "slave_a":
             time = OPTIMAL_SLEEP_TIME
@@ -78,50 +79,43 @@ def determine_job_time(job_type, slave_type) -> int:
             time = NONOPTIMAL_SLEEP_TIME
     return time
 
-def which_slave(job_type) -> str:
+def which_slave(job_type) -> tuple:
     """Decides which slave to give the work to based off workloads. Locks the entire time to
        ensure that the workloads don't change in the interim."""
-    global slave_1_workload, slave_2_workload
-    slave_1_time = determine_job_time(job_type, "slave_a")
-    slave_2_time = determine_job_time(job_type, "slave_b")
+    global slave_a_workload, slave_b_workload
+    slave_a_time = determine_job_time(job_type, "slave_a")
+    slave_b_time = determine_job_time(job_type, "slave_b")
     with workload_a_lock:
-        with workload_2_lock:
-            total_workload_1 = slave_1_workload + slave_1_time
-            total_workload_2 = slave_2_workload + slave_2_time
+        with workload_b_lock:
+            total_workload_1 = slave_a_workload + slave_a_time
+            total_workload_2 = slave_b_workload + slave_b_time
             if total_workload_1 < total_workload_2:
-                slave_1_workload += slave_1_time
-                return "slave_1"
+                slave_a_workload += slave_a_time
+                return ("slave_a", slave_a_time)
             elif total_workload_2 < total_workload_1:
-                slave_2_workload += slave_2_time
-                return "slave_2"
+                slave_b_workload += slave_b_time
+                return ("slave_b", slave_b_time)
             else: # in the case of exact same timing
-                slave = random.choice(["slave_1", "slave_2"])
-                if slave == "slave_1":
-                    slave_1_workload += slave_1_time
+                slave = random.choice(["slave_a", "slave_b"])
+                if slave == "slave_a":
+                    slave_a_workload += slave_a_time
+                    slave_time = slave_a_time
                 else:
-                    slave_2_workload += slave_2_time
-                return slave
+                    slave_b_workload += slave_b_time
+                    slave_time = slave_b_time
+                return slave, slave_time
 
-'''def add_job(time, slave) -> None:
-    """Adds a job to the workload with the lock."""
-    global slave_1_workload, slave_2_workload
-    if slave == "slave_1":
-        with workload_1_lock:
-            slave_1_workload += time
-    else:
-        with workload_2_lock:
-            slave_2_workload += time'''
 
 def job_complete(time, slave) -> None:
     """Called when slave sends a completion method - removes job from the workload
        with the lock."""
-    global slave_1_workload, slave_2_workload
-    if slave == "slave_1":
+    global slave_a_workload, slave_b_workload
+    if slave == "slave_a":
         with workload_a_lock:
-            slave_1_workload -= time
+            slave_a_workload -= time
     else:
-        with workload_2_lock:
-            slave_2_workload -= time
+        with workload_b_lock:
+            slave_b_workload -= time
 
 def constant_job_handling():
     """the thread which is always checking the queue, even if it's currently empty, for jobs, determines which slave to send to and updates the
@@ -130,71 +124,91 @@ def constant_job_handling():
         if not jobs: # if empty, spin
             continue
         with job_queue_lock:
-            curr_job_type, curr_job_ID = jobs.popleft()
-        slave = which_slave(curr_job_type)
-        if slave == "slave_1": # just a test for now
-            print(f"Sending job to slave_1, job type: {curr_job_type}, job ID {curr_job_ID}")
-            slave_1_jobs.append((curr_job_type, curr_job_ID))
+            curr_job_type, curr_job_ID, client = jobs.popleft()
+        slave, time = which_slave(curr_job_type)
+        if slave == "slave_a": # adds to queue
+            print(f"Sending job to slave_a, job type: {curr_job_type}, job ID {curr_job_ID}")
+            slave_a_jobs.append((curr_job_type, curr_job_ID, time, client))
 
         else:
-            print(f"Sending job to slave_2, job type: {curr_job_type}, job ID {curr_job_ID}")
-            slave_2_jobs.append((curr_job_type, curr_job_ID))
+            print(f"Sending job to slave_b, job type: {curr_job_type}, job ID {curr_job_ID}")
+            slave_b_jobs.append((curr_job_type, curr_job_ID, time, client))
 
-
-
-'''def display_job_completed(job_id) -> None:
-    print()
-    print(f"Job #{job_id} completed by slave.")
-
-def display_sent_to_slave(job_id, slave) -> None:
-    print()
-    print(f"Job #{job_id} was sent to {slave}.")'''
 
 
 def client_sender(connection):
-    """For now, just sends a one time message to show connection. Will send done messages."""
-    message = "Hi, I'm connected"
-    message = message.encode()
-    connection.sendall(message)
-    print("Sent message to client")
+    """Listens on a loop for messages on its queue and sends to correct client."""
+    client = connections[connection]
+    if client == "client_1":
+        listen_to = client1_messages
+    else:
+        listen_to = client2_messages
+    while True:
+        if not listen_to: # spin if no jobs completed
+            continue
+        message = listen_to.popleft()
+        if message == "disconnected":
+            print(f"{client} disconnected")
+            break
+        connection.sendall(message.encode())
+
 
 
 def client_receiver(client_connection):
-    """For now, just receives jobs and prints received"""
+    """Receives jobs from client in loop, appends job to queue. If client disconnects, sends
+       message."""
+    client = connections[client_connection]
+    if client == "client_1":
+        send = client1_messages
+    else:
+        send = client2_messages
     while True:
         data = client_connection.recv(1024)
         if not data:
             break
-        job_type, job_id = json.loads(data.decode("utf-8"))
-        print(f"Received Job type {job_type}, Job ID {job_id}")
-        jobs.append((job_type, job_id))
 
+        #job_type, job_id = json.loads(data.decode("utf-8"))
+        #client = connections[client_connection]
+        print(f"Received Job type {job_type}, Job ID {job_id} from {client}")
+        jobs.append((job_type, job_id, client))
 
-'''def slave_sender(slave_connection, jobs_list, lock):
-    """For now just sends to the slave a random message. Will send jobs."""
-    #TODO - does it need a lock? only if another function ends up accessing it. tbd.
-    #with slave_connection:
-    message = "Testing"
-    message = message.encode()
-    slave_connection.sendall(message)
-    print("sent slave a message")
-    while True:
-        if not jobs_list:
-            continue # spin while empty
-        with lock:
-            job = jobs_list.popleft()
-        json_job = json.dumps(job).encode()
-        slave_connection.sendall(json_job)'''
+    send.append("disconnected")
 
 
 def slave_receiver(slave_connection, slave_type):
-    """For now just receives the test from slave."""
+    """Loops and waits for completion messages from specified slave. Adds done messages to
+       correct queue. No lock required since client just needs to know it was done, not order critical ."""
     while True:
         data = slave_connection.recv(1024)
         if not data:
             break
-        message = data.decode() # should be a done message, will have to send to client
-        print(message)
+        statement, job_Id, time, client = json.loads(data.decode()) # will send job type, job ID, client tuple
+        job_complete(time, slave_type)
+        if client == "client_1":
+            client1_messages.append(statement)
+        else:
+            client2_messages.append(statement)
+    slave_connection.close()
+
+def slave_sender(slave_connection, slave_type):
+    """Spins if correct jobs queue is empty, otherwise pops off and sends job
+    to correct slave."""
+    while True:
+        if slave_type == "slave_a":
+            if not slave_a_jobs:
+                continue
+            else:
+                job = slave_a_jobs.popleft()
+        elif slave_type == "slave_b":
+            if not slave_b_jobs:
+                continue
+            else:
+                job = slave_b_jobs.popleft()
+        else:
+            print("unknown slave type sent")
+            continue
+        to_send = json.dumps(job).encode()
+        slave_connection.sendall(to_send)
 
 def start_and_join(my_thread1, my_thread2):
     """Appends each thread to the list and starts them - helper for identify_connection."""
@@ -204,30 +218,35 @@ def start_and_join(my_thread1, my_thread2):
     my_thread2.join()
 
 def identify_connection(connection):
-    """Once the listener receives a connection, this function redirects and starts the proper thread.
+    """Once the listener receives a new connection, this function redirects and starts the proper thread.
        Once a thread is initialized, its connection continues to be dealt with in its proper thread."""
-    with connection:
+    with connection, connection.makefile("r", encoding="utf-8") as reader:
+        reader = reader.readline().rstrip("\n")
+
         message = connection.recv(1024)
         message = message.decode()
         if message == "client_1":
             client1_receiver = threading.Thread(target = client_receiver, args=(connection,))
             client1_sender = threading.Thread(target= client_sender, args=(connection,))
+            connections[connection] = "client_1"
             start_and_join(client1_receiver, client1_sender)
 
         elif message == "client_2":
             client2_receiver = threading.Thread(target=client_receiver, args=(connection,))
             client2_sender = threading.Thread(target=client_sender, args=(connection,))
+            connections[connection] = "client_2"
             start_and_join(client2_receiver, client2_sender)
 
-        elif message == "slave_1":
-            slave1_receiver = threading.Thread(target=slave_receiver, args=(connection, "slave_1"))
-            #slave1_sender = threading.Thread(target=slave_sender, args=(connection, slave_1_jobs, slave_1_jobs_lock))
-            start_and_join(slave1_receiver, slave1_sender)
+        elif message == "slave_a":
+            slave_a_receiver = threading.Thread(target=slave_receiver, args=(connection, "slave_a"))
+            slave_a_sender = threading.Thread(target = slave_sender, args= (connection, "slave_a"))
+            start_and_join(slave_a_receiver, slave_a_sender)
 
-        elif message == "slave_2":
-            slave2_receiver = threading.Thread(target=slave_receiver, args=(connection, "slave_2"))
-            #slave2_sender = threading.Thread(target=slave_sender, args=(connection, slave_2_jobs, slave_2_jobs_lock))
-            start_and_join(slave2_receiver, slave2_sender)
+
+        elif message == "slave_b":
+            slave_b_receiver = threading.Thread(target=slave_receiver, args=(connection, "slave_b"))
+            slave_b_sender = threading.Thread(target=slave_sender, args=(connection, "slave_b"))
+            start_and_join(slave_b_receiver, slave_b_sender)
 
         else:
             print("Unknown connection.")
@@ -236,14 +255,17 @@ def identify_connection(connection):
 
 
 def listener():
-    """This general listener listens for unprecedented connections. """
+    """This general listener listens for unprecedented connections. It then starts an identify_connection
+       thread to start up a connection with the correct client or slave."""
     general_listener = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    #with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as general_listener:
     general_listener.bind(("127.0.0.1", 7073
-                           ))
+                               ))
     general_listener.listen()
 
     while True:
         connection, address = general_listener.accept()
+        print("received connection")
         new_receiver = threading.Thread(target = identify_connection, args = (connection,))
         threads.append(new_receiver)
         new_receiver.start()
