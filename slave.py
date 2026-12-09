@@ -11,8 +11,9 @@ SERVER_PORT = 7070
 class SlaveSocketThread(threading.Thread):
     """ Creates a socket thread to communicate with the master. Assesses the slave type and assigns the proper queue and lock accordingly."""
 
-    def __init__(self):
+    def __init__(self, slave_type):
         super().__init__()
+        self.slave_type = slave_type
         self.slave_socket = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
 
     def run(self):
@@ -22,6 +23,7 @@ class SlaveSocketThread(threading.Thread):
 
         try:
             self.slave_socket.connect((SERVER_IP, SERVER_PORT))
+            self.slave_socket.sendall((self.slave_type + "\n").encode("utf-8"))
             print("Connected to server")
 
             local_job_queue = queue.Queue()
