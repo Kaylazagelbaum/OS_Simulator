@@ -259,6 +259,7 @@ def listener():
        thread to start up a connection with the correct client or slave."""
     #with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as general_listener:
     general_listener = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    general_listener.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
     general_listener.bind(("127.0.0.1", 7070))
     general_listener.listen()
 
@@ -273,9 +274,9 @@ def listener():
 
 threads = []
 if __name__ == "__main__":
-    my_listener = threading.Thread(target=listener)
+    my_listener = threading.Thread(target=listener, daemon=True)
     my_listener.start()
-    calculator = threading.Thread(target=constant_job_handling)
+    calculator = threading.Thread(target=constant_job_handling, daemon=True)
     calculator.start()
     my_listener.join()
     calculator.join()
