@@ -36,6 +36,7 @@ class SlaveSocketThread(threading.Thread):
                 if job is None:
                     break
                 job_type, job_id, job_time, client = job
+                print(f"RECEIVED job {job_id} from master")
                 message = self.execute_job(job_id, float(job_time), client)
                 self.slave_socket.sendall((json.dumps(message) + "\n").encode("utf-8"))
 
@@ -47,44 +48,30 @@ class SlaveSocketThread(threading.Thread):
     def execute_job(job_id, job_time, client):
         """ Prints statements for user clarity and sleeps for the specified amount of time. Returns a message indicating the job id of the completed job
         and which client it was from. Format of message is: print_statement | job_id | job_time | client"""
-        print(f"Executing Job {job_id}")
+        print(f"EXECUTING Job {job_id}")
         time.sleep(job_time)
-        return (f"Completed Job {job_id} from {client}", job_id, job_time, client)
+        print(f"COMPLETED Job {job_id}")
+        return (f"Completed Job {job_id}", job_id, job_time, client)
 
 
 class JobReceiverThread(threading.Thread):
     """ This thread class is responsible for getting the next job and returning the information for further use. """
 
     def __init__(self, slave_socket, job_queue):
-        super().__init__()
+        super().__init__(daemon=True)
         self.data = None
         self.slave_socket = slave_socket
         self.local_job_queue = job_queue
 
     def run(self):
-        while True:
-            self.data = self.slave_socket.recv(1024)
-            if not self.data:
-                continue
-            self.local_job_queue.put(json.loads(self.data.decode("utf-8")))
-
-
-    def return_data(self):
-        if self.data:
-            job_type, job_id, job_time, client = self.data
-            return job_type, job_id, job_time, client
-        else:
-              return "No job data found."
-
-"""
-def main():
-    slave_a_socket_thread = SlaveSocketThread()
-    slave_a_socket_thread.start()
-    slave_b_socket_thread = SlaveSocketThread()
-    slave_b_socket_thread.start()
-
-
-if __name__ == '__main__':
-    main()
-
-    """
+        reader = self.slave_socket.makefile("r", encoding="utf-8")
+        try:
+            for line in reader:
+                if line.strip():
+                    self.local_job_queue.put(json.loads(line))
+            # prints a disconnect message if the master closed the connection
+            print("Master diconnected, shutting down slave")
+        except (OSError, json.JSONDecodeError) as e:
+            print(f"Error: {e}")
+        finally:
+            self.local_job_queue.put(None)
