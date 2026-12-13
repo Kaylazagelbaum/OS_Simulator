@@ -1,4 +1,4 @@
-from slave_class import *
+from slave_code import *
 
 def main():
     slave_b_socket_thread = SlaveSocketThread("slave_b")
