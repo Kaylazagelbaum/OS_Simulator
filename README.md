@@ -1,2 +1,2 @@
 # OS_Simulator
-Currently in progress
+Completed semester project by Tova Frechter (Anita Soffer) and Kayla Lipton (Zagelbaum).
