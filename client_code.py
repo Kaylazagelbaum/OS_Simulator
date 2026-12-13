@@ -16,7 +16,6 @@ def ask_choice_str(prompt, allowed):
                 return choice
             else:
                 print("please enter a valid option")
-
         except ValueError:
             print("please enter a valid option")
 
@@ -46,6 +45,22 @@ class ClientSocketThread(threading.Thread):
     def get_client_socket(self):
         return self.client_socket
 
+    def disconnect(self):
+        """keep the socket open to receive completion messages after the user is done submitting jobs"""
+
+        ask_choice_str("Waiting for final results. Type 'quit' to exit: ", ["quit"])
+        try:
+            self.client_socket.sendall("disconnected\n".encode("utf-8"))
+        except OSError:
+            pass
+        try:
+            self.client_socket.shutdown(socket.SHUT_RDWR) # fully closes the connection
+        except OSError:
+            pass
+        self.client_socket.close()
+        print("Client disconnected")
+
+
 class UserInputThread(threading.Thread):
     """ Creates a user input thread for the specified client socket. """
 
@@ -66,8 +81,7 @@ class UserInputThread(threading.Thread):
 
             # assign a random job id
             # the id will be saved as a string not an integer
-            num_id = [str(random.randint(0, 9)) for _ in range(5)]
-            job_id = "".join(num_id)
+            job_id =random.randint(10000, 99999)
             job = (job_type, job_id)
 
             if job is None:
@@ -76,7 +90,7 @@ class UserInputThread(threading.Thread):
 
             try:
                 self.local_client_socket.sendall((json.dumps(job) + "\n").encode("utf-8"))
-                print("Sent job data to server")
+                print(f"SENT job {job_id} to master")
                 # Uncomment the following line to view what the package looks like, it should be ["job_type", "5_digit_job_id"]
                 # print("JSON =" + json.dumps(job))
 
@@ -89,3 +103,31 @@ class UserInputThread(threading.Thread):
                 continue
             else:
                 break
+
+
+class ClientReceiverThread(threading.Thread):
+    """Gets completion messages from the master and informs the user"""
+
+    def __init__(self, client_socket_instance):
+        super().__init__(daemon=True)
+        self.local_client_socket = client_socket_instance.get_client_socket()
+
+    def run(self):
+        """Uses a reader to avoid batch messages"""
+
+        reader = self.local_client_socket.makefile("r", encoding="utf-8")
+        try:
+            for line in reader:
+                line = line.strip()
+                if line == "":
+                    continue
+                print(f"\n{line}")
+        except OSError as e:
+            print(f"Error: {e}")
+
+
+
+
+
+
+
